@@ -1,11 +1,11 @@
 idf_component_register(
     SRCS
-        "quality_grade.c"
-        "particle_count.c"
+        "inspection_result.c"
 
     INCLUDE_DIRS
         "include"
 
     REQUIRES
+        quality
         esp_common
 )
