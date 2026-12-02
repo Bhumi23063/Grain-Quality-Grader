@@ -2,8 +2,7 @@
 #define GRAIN_FEATURES_H
 
 #include <stdint.h>
-#include "image_loader.h"
-#include "grain_classes.h"
+#include "esp_err.h"
 
 #define GRAIN_FEATURE_COUNT 8
 
@@ -18,14 +17,14 @@ typedef struct {
     float gray_texture_std;
 } GrainFeatures;
 
-int grain_features_extract(
-    const RGBImage *image,
-    GrainFeatures *features
+void grain_features_to_array(
+    const GrainFeatures *features,
+    float output[GRAIN_FEATURE_COUNT]
 );
 
 void grain_features_normalize(
     const GrainFeatures *features,
-    float normalized[GRAIN_FEATURE_COUNT]
+    float output[GRAIN_FEATURE_COUNT]
 );
 
 #endif
