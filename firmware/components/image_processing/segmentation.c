@@ -1,4 +1,3 @@
-```c
 #include "image_processing.h"
 #include <stdlib.h>
 #include <stdint.h>
@@ -97,4 +96,3 @@ esp_err_t image_segment_grains(
 
     return ESP_OK;
 }
-```
