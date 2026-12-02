@@ -281,27 +281,140 @@ int grain_model_train(
     return 0;
 }
 
-/* Training program entry point; kept here to match your file structure. */
+static int export_model_header(const GrainModel *model, const char *path)
+{
+    FILE *file = fopen(path, "w");
+    if (file == NULL) {
+        perror("Could not save model weights");
+        return -1;
+    }
+
+    fprintf(file,
+            "#ifndef GRAIN_MODEL_WEIGHTS_H\n"
+            "#define GRAIN_MODEL_WEIGHTS_H\n\n"
+            "#define TRAINED_FEATURE_COUNT %d\n"
+            "#define TRAINED_HIDDEN_UNITS %d\n"
+            "#define TRAINED_CLASS_COUNT %d\n\n"
+            "static const float grain_input_weights[%d][%d] = {\n",
+            GRAIN_FEATURE_COUNT, GRAIN_HIDDEN_UNITS, GRAIN_CLASS_COUNT,
+            GRAIN_HIDDEN_UNITS, GRAIN_FEATURE_COUNT);
+
+    for (size_t h = 0; h < GRAIN_HIDDEN_UNITS; h++) {
+        fprintf(file, "    {");
+        for (size_t f = 0; f < GRAIN_FEATURE_COUNT; f++) {
+            fprintf(file, "%s%.9gf", f ? ", " : "",
+                    model->input_weights[h][f]);
+        }
+        fprintf(file, "}%s\n",
+                h + 1 < GRAIN_HIDDEN_UNITS ? "," : "");
+    }
+
+    fprintf(file, "};\n\nstatic const float grain_hidden_bias[%d] = {\n    ",
+            GRAIN_HIDDEN_UNITS);
+    for (size_t h = 0; h < GRAIN_HIDDEN_UNITS; h++) {
+        fprintf(file, "%s%.9gf", h ? ", " : "", model->hidden_bias[h]);
+    }
+
+    fprintf(file,
+            "\n};\n\nstatic const float grain_output_weights[%d][%d] = {\n",
+            GRAIN_CLASS_COUNT, GRAIN_HIDDEN_UNITS);
+    for (size_t c = 0; c < GRAIN_CLASS_COUNT; c++) {
+        fprintf(file, "    {");
+        for (size_t h = 0; h < GRAIN_HIDDEN_UNITS; h++) {
+            fprintf(file, "%s%.9gf", h ? ", " : "",
+                    model->output_weights[c][h]);
+        }
+        fprintf(file, "}%s\n",
+                c + 1 < GRAIN_CLASS_COUNT ? "," : "");
+    }
+
+    fprintf(file,
+            "};\n\nstatic const float grain_output_bias[%d] = {\n    ",
+            GRAIN_CLASS_COUNT);
+    for (size_t c = 0; c < GRAIN_CLASS_COUNT; c++) {
+        fprintf(file, "%s%.9gf", c ? ", " : "", model->output_bias[c]);
+    }
+
+    fprintf(file, "\n};\n\n#endif\n");
+    fclose(file);
+    return 0;
+}
+
+/* Train on 80% of samples and report accuracy on the held-out 20%. */
 int main(int argc, char *argv[])
 {
-    const char *csv_path = "model_training/data/labeled_samples.csv";
+    const char *csv_path = "model_training/data/labeled_images.csv";
+    const char *weights_path =
+        "firmware/components/classifier/grain_model_weights.h";
 
     if (argc > 1) {
         csv_path = argv[1];
     }
 
-    GrainDataset dataset = {0};
+    GrainDataset all = {0};
     char error_message[200];
 
-    if (dataset_load_csv(
-            csv_path,
-            &dataset,
-            error_message,
-            sizeof(error_message)
-        ) != 0) {
+    if (dataset_load_csv(csv_path, &all,
+                         error_message, sizeof(error_message)) != 0) {
         fprintf(stderr, "Could not load training data: %s\n", error_message);
         return 1;
     }
+
+    if (all.count < 5) {
+        fprintf(stderr, "Need at least 5 labeled samples.\n");
+        dataset_free(&all);
+        return 1;
+    }
+
+    size_t *order = malloc(all.count * sizeof(*order));
+    if (order == NULL) {
+        fprintf(stderr, "Could not allocate split data.\n");
+        dataset_free(&all);
+        return 1;
+    }
+
+    for (size_t i = 0; i < all.count; i++) {
+        order[i] = i;
+    }
+
+    /* Shuffle before splitting so each class is represented in both sets. */
+    srand(123);
+    for (size_t i = all.count; i > 1; i--) {
+        size_t j = (size_t)rand() % i;
+        size_t temp = order[i - 1];
+        order[i - 1] = order[j];
+        order[j] = temp;
+    }
+
+    size_t train_count = all.count * 80 / 100;
+    size_t test_count = all.count - train_count;
+
+    GrainDataset train = {0};
+    GrainDataset test = {0};
+    train.samples = malloc(train_count * sizeof(*train.samples));
+    test.samples = malloc(test_count * sizeof(*test.samples));
+
+    if (train.samples == NULL || test.samples == NULL) {
+        fprintf(stderr, "Could not allocate train/test samples.\n");
+        free(train.samples);
+        free(test.samples);
+        free(order);
+        dataset_free(&all);
+        return 1;
+    }
+
+    train.count = train_count;
+    test.count = test_count;
+
+    for (size_t i = 0; i < train_count; i++) {
+        train.samples[i] = all.samples[order[i]];
+    }
+    for (size_t i = 0; i < test_count; i++) {
+        test.samples[i] = all.samples[order[train_count + i]];
+    }
+
+    free(order);
+    dataset_free(&all);
 
     GrainModel model;
     TrainOptions options = {
@@ -310,16 +423,55 @@ int main(int argc, char *argv[])
         .random_seed = 42
     };
 
-    printf("Loaded %zu labeled samples.\n", dataset.count);
-    printf("Training the grain classifier...\n");
+    printf("Training samples: %zu | held-out samples: %zu\n",
+           train.count, test.count);
 
-    int result = grain_model_train(&model, &dataset, &options);
-    dataset_free(&dataset);
-
-    if (result != 0) {
+    if (grain_model_train(&model, &train, &options) != 0) {
+        dataset_free(&train);
+        dataset_free(&test);
         return 1;
     }
 
-    printf("Training finished. Accuracy shown above is training-set accuracy.\n");
+    size_t correct = 0;
+    size_t confusion[GRAIN_CLASS_COUNT][GRAIN_CLASS_COUNT] = {{0}};
+
+    for (size_t i = 0; i < test.count; i++) {
+        float probabilities[GRAIN_CLASS_COUNT];
+        grain_model_predict(&model, test.samples[i].features, probabilities);
+
+        size_t predicted = 0;
+        for (size_t c = 1; c < GRAIN_CLASS_COUNT; c++) {
+            if (probabilities[c] > probabilities[predicted]) {
+                predicted = c;
+            }
+        }
+
+        size_t actual = (size_t)test.samples[i].class_id;
+        if (predicted == actual) correct++;
+        confusion[actual][predicted]++;
+    }
+
+    printf("Held-out accuracy: %.2f%% (%zu/%zu)\n",
+           100.0f * (float)correct / (float)test.count,
+           correct, test.count);
+
+    printf("Confusion matrix (actual rows, predicted columns):\n");
+    for (size_t actual = 0; actual < GRAIN_CLASS_COUNT; actual++) {
+        for (size_t predicted = 0; predicted < GRAIN_CLASS_COUNT; predicted++) {
+            printf("%4zu", confusion[actual][predicted]);
+        }
+        printf("\n");
+    }
+
+    if (export_model_header(&model, weights_path) != 0) {
+        dataset_free(&train);
+        dataset_free(&test);
+        return 1;
+    }
+
+    printf("Saved model weights to %s\n", weights_path);
+
+    dataset_free(&train);
+    dataset_free(&test);
     return 0;
 }

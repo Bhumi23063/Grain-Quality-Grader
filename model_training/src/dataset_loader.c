@@ -126,7 +126,7 @@ int dataset_load_csv(
             snprintf(
                 error,
                 sizeof(error),
-                "Invalid CSV row at line %zu; expected 8 features and class_id 0-4.",
+                "Invalid CSV row at line %zu; expected 8 features and class_id 0-3.",
                 line_number
             );
             set_error(error_message, error_message_size, error);
