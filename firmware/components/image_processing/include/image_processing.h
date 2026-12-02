@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "esp_err.h"
+#include "esp_camera.h"
 
 /* Convert grayscale image into binary image */
 esp_err_t image_preprocess(
@@ -26,5 +27,10 @@ esp_err_t image_segment_grains(
     uint16_t height,
     uint32_t min_area,
     uint16_t *grain_count
+);
+esp_err_t jpeg_to_grayscale(
+    camera_fb_t *frame,
+    uint8_t *grayscale,
+    size_t grayscale_size
 );
 #endif
