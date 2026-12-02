@@ -23,16 +23,20 @@ esp_err_t image_segment_grains(
 
     size_t total_pixels = (size_t)width * height;
 
-    uint8_t *visited = heap_caps_calloc(
-    total_pixels, sizeof(uint8_t),
-    MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT
-);
+    if (total_pixels > SIZE_MAX / sizeof(uint32_t))
+        return ESP_ERR_INVALID_SIZE;
 
-uint32_t *queue = heap_caps_malloc(
-    total_pixels * sizeof(uint32_t),
-    MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT
-);
-   
+    uint8_t *visited = heap_caps_calloc(
+        total_pixels,
+        sizeof(uint8_t),
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT
+    );
+
+    uint32_t *queue = heap_caps_malloc(
+        total_pixels * sizeof(uint32_t),
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT
+    );
+
     if (visited == NULL || queue == NULL)
     {
         free(visited);
