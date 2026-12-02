@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
+#include "esp_heap_caps.h"
 
 esp_err_t image_segment_grains(
     const uint8_t *binary_image,
@@ -22,10 +23,16 @@ esp_err_t image_segment_grains(
 
     size_t total_pixels = (size_t)width * height;
 
-    uint8_t *visited = calloc(total_pixels, sizeof(uint8_t));
+    uint8_t *visited = heap_caps_calloc(
+    total_pixels, sizeof(uint8_t),
+    MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT
+);
 
-    uint32_t *queue = malloc(total_pixels * sizeof(uint32_t));
-
+uint32_t *queue = heap_caps_malloc(
+    total_pixels * sizeof(uint32_t),
+    MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT
+);
+   
     if (visited == NULL || queue == NULL)
     {
         free(visited);
