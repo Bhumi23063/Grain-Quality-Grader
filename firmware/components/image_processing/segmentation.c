@@ -1,3 +1,4 @@
+```c
 #include "image_processing.h"
 #include <stdlib.h>
 #include <stdint.h>
@@ -22,10 +23,14 @@ esp_err_t image_segment_grains(
 
     size_t total_pixels = (size_t)width * height;
 
+    uint8_t *visited = calloc(total_pixels, sizeof(uint8_t));
+
     uint32_t *queue = malloc(total_pixels * sizeof(uint32_t));
 
-    if (queue == NULL)
+    if (visited == NULL || queue == NULL)
     {
+        free(visited);
+        free(queue);
         return ESP_ERR_NO_MEM;
     }
 
@@ -34,17 +39,14 @@ esp_err_t image_segment_grains(
 
     for (size_t i = 0; i < total_pixels; i++)
     {
-        if (binary_image[i] == 0 ||
-            segmented_image[i] != 0)
-        {
+        if (binary_image[i] == 0 || visited[i])
             continue;
-        }
 
         size_t front = 0;
         size_t rear = 0;
 
         queue[rear++] = (uint32_t)i;
-        segmented_image[i] = 1;
+        visited[i] = 1;
 
         while (front < rear)
         {
@@ -57,22 +59,23 @@ esp_err_t image_segment_grains(
             {
                 for (int dx = -1; dx <= 1; dx++)
                 {
+                    if (dx == 0 && dy == 0)
+                        continue;
+
                     int nx = x + dx;
                     int ny = y + dy;
 
                     if (nx < 0 || nx >= width ||
                         ny < 0 || ny >= height)
-                    {
                         continue;
-                    }
 
                     uint32_t neighbor =
                         (uint32_t)ny * width + nx;
 
                     if (binary_image[neighbor] != 0 &&
-                        segmented_image[neighbor] == 0)
+                        !visited[neighbor])
                     {
-                        segmented_image[neighbor] = 1;
+                        visited[neighbor] = 1;
                         queue[rear++] = neighbor;
                     }
                 }
@@ -82,27 +85,16 @@ esp_err_t image_segment_grains(
         if (rear >= min_area)
         {
             for (size_t j = 0; j < rear; j++)
-            {
                 segmented_image[queue[j]] = 255;
-            }
 
             if (*grain_count < UINT16_MAX)
-            {
                 (*grain_count)++;
-            }
         }
     }
 
-    /* Remove small unwanted regions */
-    for (size_t i = 0; i < total_pixels; i++)
-    {
-        if (segmented_image[i] == 1)
-        {
-            segmented_image[i] = 0;
-        }
-    }
-
+    free(visited);
     free(queue);
 
     return ESP_OK;
 }
+```
