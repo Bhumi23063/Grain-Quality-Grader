@@ -1,7 +1,12 @@
 #include <stdio.h>
+#include <stdlib.h>
+
 #include "esp_log.h"
 #include "esp_err.h"
+#include "esp_heap_caps.h"
+
 #include "grain_camera.h"
+#include "image_processing.h"
 
 static const char *TAG = "GRAIN_GRADER";
 
@@ -17,8 +22,6 @@ void app_main(void)
         return;
     }
 
-    ESP_LOGI(TAG, "Camera initialized successfully!");
-
     // Capture grain image
     camera_fb_t *frame = grain_camera_capture();
 
@@ -28,12 +31,65 @@ void app_main(void)
         return;
     }
 
-    ESP_LOGI(TAG, "Image captured successfully!");
-    ESP_LOGI(TAG, "Image size: %u bytes",
+    ESP_LOGI(TAG, "Image captured: %u bytes",
              (unsigned int)frame->len);
 
-    // Return camera frame buffer
-    grain_camera_return(frame);
+    size_t width = frame->width;
+    size_t height = frame->height;
+    size_t pixels = width * height;
 
-    ESP_LOGI(TAG, "Camera inspection step completed.");
+    // Allocate image buffers
+    uint8_t *grayscale = heap_caps_malloc(
+        pixels, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+
+    uint8_t *binary = heap_caps_malloc(
+        pixels, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+
+    if (grayscale == NULL || binary == NULL) {
+        ESP_LOGE(TAG, "Image memory allocation failed!");
+
+        free(grayscale);
+        free(binary);
+        grain_camera_return(frame);
+        grain_camera_deinit();
+        return;
+    }
+
+    // Convert JPEG image to grayscale
+    err = jpeg_to_grayscale(frame, grayscale, pixels);
+
+    grain_camera_return(frame);
+    frame = NULL;
+
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Grayscale conversion failed!");
+        free(grayscale);
+        free(binary);
+        grain_camera_deinit();
+        return;
+    }
+
+    ESP_LOGI(TAG, "JPEG converted to grayscale!");
+
+    // Convert grayscale image to binary
+    err = image_preprocess(
+        grayscale,
+        binary,
+        (uint16_t)width,
+        (uint16_t)height
+    );
+
+    if (err == ESP_OK) {
+        ESP_LOGI(TAG, "Image preprocessing completed!");
+    } else {
+        ESP_LOGE(TAG, "Image preprocessing failed!");
+    }
+
+    // Release memory
+    free(grayscale);
+    free(binary);
+
+    grain_camera_deinit();
+
+    ESP_LOGI(TAG, "Image processing step completed!");
 }
