@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 
 #include "esp_log.h"
 #include "esp_err.h"
@@ -38,18 +39,24 @@ void app_main(void)
     size_t height = frame->height;
     size_t pixels = width * height;
 
-    // Allocate image buffers
+    // Allocate image buffers in PSRAM
     uint8_t *grayscale = heap_caps_malloc(
         pixels, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 
     uint8_t *binary = heap_caps_malloc(
         pixels, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 
-    if (grayscale == NULL || binary == NULL) {
+    uint8_t *segmented = heap_caps_malloc(
+        pixels, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+
+    // Check memory allocation
+    if (grayscale == NULL || binary == NULL || segmented == NULL) {
         ESP_LOGE(TAG, "Image memory allocation failed!");
 
         free(grayscale);
         free(binary);
+        free(segmented);
+
         grain_camera_return(frame);
         grain_camera_deinit();
         return;
@@ -63,8 +70,11 @@ void app_main(void)
 
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Grayscale conversion failed!");
+
         free(grayscale);
         free(binary);
+        free(segmented);
+
         grain_camera_deinit();
         return;
     }
@@ -85,10 +95,12 @@ void app_main(void)
         ESP_LOGE(TAG, "Image preprocessing failed!");
     }
 
-    // Release memory
+    // Release image memory
     free(grayscale);
     free(binary);
+    free(segmented);
 
+    // Deinitialize camera
     grain_camera_deinit();
 
     ESP_LOGI(TAG, "Image processing step completed!");
