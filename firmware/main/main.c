@@ -82,19 +82,47 @@ void app_main(void)
     ESP_LOGI(TAG, "JPEG converted to grayscale!");
 
     // Convert grayscale image to binary
-    err = image_preprocess(
-        grayscale,
-        binary,
-        (uint16_t)width,
-        (uint16_t)height
-    );
+    // Convert grayscale image to binary
+err = image_preprocess(
+    grayscale,
+    binary,
+    (uint16_t)width,
+    (uint16_t)height
+);
 
-    if (err == ESP_OK) {
-        ESP_LOGI(TAG, "Image preprocessing completed!");
-    } else {
-        ESP_LOGE(TAG, "Image preprocessing failed!");
-    }
+if (err != ESP_OK) {
+    ESP_LOGE(TAG, "Image preprocessing failed!");
 
+    free(grayscale);
+    free(binary);
+    free(segmented);
+
+    grain_camera_deinit();
+    return;
+}
+
+ESP_LOGI(TAG, "Image preprocessing completed!");
+
+// Identify connected grain regions
+uint16_t grain_count = 0;
+
+err = image_segment_grains(
+    binary,
+    segmented,
+    (uint16_t)width,
+    (uint16_t)height,
+    20,
+    &grain_count
+);
+
+if (err == ESP_OK) {
+    ESP_LOGI(TAG, "Grain segmentation completed!");
+    ESP_LOGI(TAG, "Connected grain regions: %u", grain_count);
+} else {
+    ESP_LOGE(TAG, "Grain segmentation failed!");
+}
+
+    
     // Release image memory
     free(grayscale);
     free(binary);
