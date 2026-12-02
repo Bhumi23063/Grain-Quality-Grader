@@ -1,8 +1,10 @@
 idf_component_register(
     SRCS
         "src/grain_features.c"
+        "src/grain_model.c"
     INCLUDE_DIRS
         "include"
     REQUIRES
         esp_common
+        classifier
 )
